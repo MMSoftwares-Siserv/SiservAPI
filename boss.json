@@ -1,0 +1,12 @@
+{
+  "name": "SiservAPI",
+  "version": "1.0.0",
+  "description": "API REST em Delphi usando Horse",
+  "homepage": "",
+  "license": "proprietary",
+  "dependencies": {
+    "hashload/horse": "^2.0.0",
+    "hashload/horse-jhonson": "^1.0.0",
+    "hashload/horse-cors": "^1.0.0"
+  }
+}

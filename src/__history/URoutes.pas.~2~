@@ -1,0 +1,55 @@
+﻿unit URoutes;
+
+interface
+
+procedure RegisterRoutes;
+
+implementation
+
+uses
+  System.JSON,
+  System.SysUtils,
+  Horse;
+
+procedure RegisterRoutes;
+begin
+  THorse.Get('/ping',
+    procedure(Req: THorseRequest; Res: THorseResponse; Next: TProc)
+    begin
+      Res.Send('pong');
+    end);
+
+  THorse.Get('/v1/hello/:name',
+    procedure(Req: THorseRequest; Res: THorseResponse; Next: TProc)
+    var
+      LName: string;
+      LBody: TJSONObject;
+    begin
+      LName := Req.Params['name'];
+      LBody := TJSONObject.Create;
+      try
+        LBody.AddPair('message', Format('Olá, %s!', [LName]));
+        Res.Send<TJSONObject>(LBody, True);
+      except
+        LBody.Free;
+        raise;
+      end;
+    end);
+
+  THorse.Post('/v1/echo',
+    procedure(Req: THorseRequest; Res: THorseResponse; Next: TProc)
+    var
+      LResponse: TJSONObject;
+    begin
+      LResponse := TJSONObject.Create;
+      try
+        LResponse.AddPair('received', Req.Body);
+        Res.Send<TJSONObject>(LResponse, True);
+      except
+        LResponse.Free;
+        raise;
+      end;
+    end);
+end;
+
+end.

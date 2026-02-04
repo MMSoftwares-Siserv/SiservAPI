@@ -1,0 +1,204 @@
+﻿unit URoutes;
+
+interface
+
+procedure RegisterRoutes;
+
+implementation
+
+uses
+  System.JSON,
+  System.SysUtils,
+  Horse,
+  DMConnec,
+  FireDAC.Comp.Client,
+  FireDAC.Stan.Param;
+
+procedure RegisterRoutes;
+begin
+  THorse.Get('/ping',
+    procedure(Req: THorseRequest; Res: THorseResponse)
+    begin
+      Res.Send('pong');
+    end);
+
+  // DEPOT: contador de containers com status DI
+  THorse.Get('/depot/contador',
+    procedure(Req: THorseRequest; Res: THorseResponse)
+    var
+      LQry: TFDQuery;
+      LConn: TFDConnection;
+      LBody: TJSONObject;
+      LCount: Integer;
+    begin
+      LConn := dtmConnec.FDConnection;
+      if not LConn.Connected then
+        LConn.Open;
+
+      LQry := TFDQuery.Create(nil);
+      try
+        LQry.Connection := LConn;
+        LQry.SQL.Text :=
+          'select count(tabcontainer.nocontainer) as nocontainer ' +
+          'from tabcontainer ' +
+          'where tabcontainer.status = ''DI''';
+        LQry.Open;
+        LCount := LQry.FieldByName('nocontainer').AsInteger;
+
+        LBody := TJSONObject.Create;
+        try
+          LBody.AddPair('nocontainer', TJSONNumber.Create(LCount));
+          Res.Send<TJSONObject>(LBody);
+        finally
+          LBody.Free;
+        end;
+      finally
+        LQry.Free;
+      end;
+    end);
+
+  // DEPOT: listar containers com status DI e dados relacionados
+  THorse.Get('/depot/listarContainer',
+    procedure(Req: THorseRequest; Res: THorseResponse)
+    var
+      LQry: TFDQuery;
+      LConn: TFDConnection;
+      LArr: TJSONArray;
+      LObj: TJSONObject;
+    begin
+      LConn := dtmConnec.FDConnection;
+      if not LConn.Connected then
+        LConn.Open;
+
+      LQry := TFDQuery.Create(nil);
+      try
+        LQry.Connection := LConn;
+        LQry.SQL.Text :=
+          ' select ' +
+          ' tabcontainer.nocontainer, ' +
+          ' tabcontainer.container, ' +
+          ' tabcontainer.dataentrada, ' +
+          ' TABTIPCONT.nomtipcont, ' +
+          ' tabespeciecntr.nomespeciecntr, ' +
+          ' tabarmdepot.noarmdepot, ' +
+          ' tabcontainer.end_rua, ' +
+          ' tabcontainer.end_bloco, ' +
+          ' tabcontainer.end_nivel, ' +
+          ' CAST(nomcli AS varchar(60) character SET WIN1252) nomcli ' +
+          ' from tabcontainer ' +
+          ' left outer join tabarmdepot on tabarmdepot.noarmdepot = tabcontainer.noarmdepot ' +
+          ' left outer join TABTIPCONT on TABTIPCONT.NOTIPCONT = TABCONTAINER.notipcont ' +
+          ' left outer join tabespeciecntr on tabespeciecntr.noespeciecntr = TABCONTAINER.noespeciecntr ' +
+          ' left outer join tabcli on tabcli.nocli = tabcontainer.nocli ' +
+          ' where tabcontainer.status = ''DI'' ';
+        LQry.Open;
+
+        LArr := TJSONArray.Create;
+        try
+          while not LQry.Eof do
+          begin
+            LObj := TJSONObject.Create;
+            LObj.AddPair('nocontainer', LQry.FieldByName('nocontainer').AsString);
+            LObj.AddPair('container', LQry.FieldByName('container').AsString);
+            LObj.AddPair('dataentrada', LQry.FieldByName('dataentrada').AsString);
+            LObj.AddPair('nomtipcont', LQry.FieldByName('nomtipcont').AsString);
+            LObj.AddPair('nomespeciecntr', LQry.FieldByName('nomespeciecntr').AsString);
+            LObj.AddPair('noarmdepot', LQry.FieldByName('noarmdepot').AsString);
+            LObj.AddPair('end_rua', LQry.FieldByName('end_rua').AsString);
+            LObj.AddPair('end_bloco', LQry.FieldByName('end_bloco').AsString);
+            LObj.AddPair('end_nivel', LQry.FieldByName('end_nivel').AsString);
+            LObj.AddPair('nomcli', LQry.FieldByName('nomcli').AsString);
+            LArr.AddElement(LObj);
+            LQry.Next;
+          end;
+
+          Res.Send<TJSONArray>(LArr);
+        finally
+          LArr.Free;
+        end;
+      finally
+        LQry.Free;
+      end;
+    end);
+
+  // DEPOT: atualizar endereço do container
+  THorse.Post('/depot/enderecar',
+    procedure(Req: THorseRequest; Res: THorseResponse)
+    var
+      LJson: TJSONObject;
+      LRua, LBloco, LNivel, LNoContainer: string;
+      LQry: TFDQuery;
+      LConn: TFDConnection;
+      LResult: TJSONObject;
+    begin
+      LJson := Req.Body<TJSONObject>;
+      if LJson = nil then
+      begin
+        Res.Status(400).Send('Corpo JSON inválido');
+        Exit;
+      end;
+
+      LRua := LJson.GetValue<string>('end_rua', '');
+      LBloco := LJson.GetValue<string>('end_bloco', '');
+      LNivel := LJson.GetValue<string>('end_nivel', '');
+      LNoContainer := LJson.GetValue<string>('nocontainer', '');
+
+      if LRua = '' then
+      begin
+        Res.Status(400).Send('Precisa ser informado um end_rua');
+        Exit;
+      end;
+      if LBloco = '' then
+      begin
+        Res.Status(400).Send('Precisa ser informado um end_bloco');
+        Exit;
+      end;
+      if LNivel = '' then
+      begin
+        Res.Status(400).Send('Precisa ser informado um end_nivel');
+        Exit;
+      end;
+      if LNoContainer = '' then
+      begin
+        Res.Status(400).Send('Precisa ser informado um nocontainer');
+        Exit;
+      end;
+
+      LConn := dtmConnec.FDConnection;
+      if not LConn.Connected then
+        LConn.Open;
+
+      LQry := TFDQuery.Create(nil);
+      try
+        LQry.Connection := LConn;
+        LQry.SQL.Text :=
+          'UPDATE TABCONTAINER ' +
+          'SET end_rua = :end_rua, ' +
+          '    end_bloco = :end_bloco, ' +
+          '    end_nivel = :end_nivel ' +
+          'WHERE nocontainer = :nocontainer ' +
+          'RETURNING nocontainer';
+        LQry.ParamByName('end_rua').AsString := LRua;
+        LQry.ParamByName('end_bloco').AsString := LBloco;
+        LQry.ParamByName('end_nivel').AsString := LNivel;
+        LQry.ParamByName('nocontainer').AsString := LNoContainer;
+        LQry.Open;
+
+        LResult := TJSONObject.Create;
+        try
+          if not LQry.Eof then
+            LResult.AddPair('nocontainer', LQry.FieldByName('nocontainer').AsString)
+          else
+            LResult.AddPair('nocontainer', '');
+
+          Res.Send<TJSONObject>(LResult);
+        finally
+          LResult.Free;
+        end;
+      finally
+        LQry.Free;
+      end;
+    end);
+end;
+
+end.
